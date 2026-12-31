@@ -20,3 +20,6 @@ _smoke/
 # Smoke-test output folders
 _v4*/
 _live*/
+
+# Local Claude skills (internal standards)
+.claude/

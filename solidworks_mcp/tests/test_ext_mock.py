@@ -667,6 +667,7 @@ def test_create_new_part_uses_resolver(tmp_path, monkeypatch):
     t = tmp_path / "p.prtdot"
     t.write_bytes(b"x")
     a = SolidWorksAutomation()
+    a._config.part_template = "auto"  # ignore the machine's config.json
     app = TplApp({8: str(t)})
     app.RevisionNumber = "34.3.2"
     a._sw_app, a._connected = app, True
