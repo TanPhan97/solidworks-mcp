@@ -32,8 +32,32 @@ def call(obj, name: str, *args):
     """
     attr = getattr(obj, name)
     if args or isinstance(attr, types.MethodType):
-        return attr(*args)
+        return _invoke(attr, args)
     return attr
+
+
+def _invoke(fn, args):
+    """
+    fn(*args) for both pywin32 bindings. Late binding needs ByRef parameters as
+    VARIANTs. Early binding (used once a makepy module for the SolidWorks type
+    library is loaded in the process) rejects VARIANTs with a TypeError before the
+    COM call is made: it takes plain values and returns (result, out1, out2, ...).
+    In that case retry with plain values and copy the outputs back into the
+    VARIANTs, so callers read `.value` either way.
+    """
+    try:
+        return fn(*args)
+    except TypeError:
+        variant = win32com.client.VARIANT
+        if not any(isinstance(a, variant) for a in args):
+            raise
+    r = fn(*[a.value if isinstance(a, variant) else a for a in args])
+    refs = [a for a in args if isinstance(a, variant) and a.varianttype & pythoncom.VT_BYREF]
+    if refs and isinstance(r, tuple) and len(r) == len(refs) + 1:
+        for ref, out in zip(refs, r[1:]):
+            ref.value = out
+        return r[0]
+    return r
 
 
 def invoke_method(obj, name: str, *args):

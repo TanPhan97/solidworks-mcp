@@ -253,7 +253,7 @@ class DrawingOperations:
             if doc is None:
                 ext = os.path.splitext(path)[1].lower()
                 e, w = cu.byref_int(0), cu.byref_int(0)
-                doc = sw.OpenDoc6(path, 2 if ext == ".sldasm" else 1, 1, "", e, w)
+                doc = cu.call(sw, "OpenDoc6", path, 2 if ext == ".sldasm" else 1, 1, "", e, w)
                 if doc is None and getattr(e, "value", 0) == 65536:
                     raise ValueError("A different file with the same name is already open; close it first.")
             return path, doc

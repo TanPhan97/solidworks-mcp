@@ -9,9 +9,6 @@ import logging
 import traceback
 from typing import Optional, Dict
 
-import win32com.client
-import pythoncom
-
 from ..constants import SwErrors, SwDocumentTypes, SwFileTypes
 from ..utils import find_template
 from .templates import resolve_template
@@ -180,10 +177,9 @@ class DocumentOperations:
             doc_type = type_map.get(ext, SwDocumentTypes.swDocPART)
             
             # Open document
-            errors = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            warnings = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            errors, warnings = cu.byref_int(0), cu.byref_int(0)
             
-            doc = self._sw_app.OpenDoc6(filepath, int(doc_type), 0, "", errors, warnings)
+            doc = cu.call(self._sw_app, "OpenDoc6", filepath, int(doc_type), 0, "", errors, warnings)
             
             if doc is None or errors.value != 0:
                 return self._result(False, f"Failed to open (error {errors.value})",

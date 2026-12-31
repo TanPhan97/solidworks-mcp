@@ -1127,3 +1127,50 @@ def test_version_consistent():
     import solidworks_mcp
     from solidworks_mcp import server
     assert solidworks_mcp.__version__ == server.__version__
+
+
+# ----------------------------------------------------------------------------
+# ByRef arguments with early- and late-bound SolidWorks objects
+# ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("early", [False, True])
+@pytest.mark.parametrize("error", [0, 2])
+def test_open_and_activate_document_both_bindings(sw, tmp_path, early, error):
+    a, doc = sw
+    f = tmp_path / "a.SLDPRT"
+    f.write_bytes(b"x")
+    ret = None if error else doc
+
+    def out(refs, values):
+        if early:                       # makepy: int(VARIANT) fails, outputs come back in a tuple
+            [int(r) for r in refs]
+            return (ret, *values)
+        for r, v in zip(refs, values):  # late binding: outputs written into the VARIANTs
+            r.value = v
+        return ret
+
+    class App(FakeApp):
+        def OpenDoc6(self, p, t, o, c, e, w):
+            return out((e, w), (error, 0))
+
+        def ActivateDoc3(self, name, prefs, option, e):
+            return out((e,), (error,))
+
+    a._sw_app = App(doc)
+    r = a.open_document(str(f))
+    assert r["success"] is (error == 0), r
+    if error:
+        assert "error 2" in r["message"]
+    assert a.activate_document("a")["success"] is (error == 0)
+
+
+def test_call_does_not_hide_unrelated_type_errors():
+    class Obj:
+        n = 0
+
+        def M(self, x):
+            Obj.n += 1
+            raise TypeError("boom")
+    with pytest.raises(TypeError, match="boom"):
+        cu.call(Obj(), "M", 1)
+    assert Obj.n == 1

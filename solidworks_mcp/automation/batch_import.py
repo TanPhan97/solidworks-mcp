@@ -167,7 +167,7 @@ class BatchImportOperations:
             data = cu.try_call(sw, "GetImportFileData", path)
             errs = cu.byref_int(0)
             t0 = time.time()
-            doc = sw.LoadFile4(path, "r", data if data is not None else cu.nothing(), errs)
+            doc = cu.call(sw, "LoadFile4", path, "r", data if data is not None else cu.nothing(), errs)
             if isinstance(doc, tuple):
                 doc = doc[0]
             if doc is None:
@@ -210,7 +210,7 @@ class BatchImportOperations:
                 if not r["success"]:
                     return r
             errs = cu.byref_int(0)
-            doc = self.app.ActivateDoc3(name, False, 0, errs)
+            doc = cu.call(self.app, "ActivateDoc3", name, False, 0, errs)
             if isinstance(doc, tuple):
                 doc = doc[0]
             if doc is None:
