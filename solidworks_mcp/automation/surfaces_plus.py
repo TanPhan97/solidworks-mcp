@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 _CONTINUITY = {"contact": 0, "tangent": 1, "curvature": 2}                  # swContactType_e
 _RULED = {"tangent": 0, "normal": 1, "tapered": 2, "perpendicular": 3, "sweep": 4}
 _EXTEND_END = {"distance": 0, "point": 1, "surface": 2}
-_NAMED_TYPES = ("SKETCH", "REFERENCECURVES", "SURFACEBODY", "PLANE", "SOLIDBODY")
+_NAMED_TYPES = cu.CURVE_TYPES + ("SURFACEBODY", "PLANE", "SOLIDBODY")
 
 
 def tool_guard(fn):
@@ -92,6 +92,65 @@ class SurfacePlusOperations:
             ends = [cu.transform_point(xform, p, inverse=True) for p in pts
                     if sum(math.dist(p, q) < 1e-8 for q in pts) == 1]
         return ends if len(ends) == 2 and math.dist(*ends) > 1e-8 else []
+
+    def _curve_segments(self, doc, item) -> List:
+        """Edge objects of a reference curve given by name; [] for sketches and reference specs."""
+        feat = cu.find_feature(doc, item) if isinstance(item, str) else None
+        if feat is None or str(cu.try_call(feat, "GetTypeName2", default="")) == "ProfileFeature":
+            return []
+        return cu.as_list(cu.try_call(cu.try_call(feat, "GetSpecificFeature2"), "GetSegments"))
+
+    def _path_ends(self, doc, item) -> List[List[float]]:
+        """Start and end (metres) of an open path: sketch, edge or reference curve; [] if closed or unknown."""
+        segments = self._curve_segments(doc, item)
+        if not segments:
+            return self._profile_ends(doc, item)
+        pts = []
+        for seg in segments:
+            p = cu.as_list(cu.try_call(seg, "GetCurveParams2"))
+            if len(p) >= 6:
+                pts += [[float(v) for v in p[:3]], [float(v) for v in p[3:6]]]
+        ends = [p for p in pts if sum(math.dist(p, q) < 1e-8 for q in pts) == 1]
+        return ends if len(ends) == 2 else []
+
+    def _nearer_than_ends(self, doc, sketch, xform, path, ends) -> bool:
+        """True if a point inside the reference curve `path` is much nearer to the profile than its ends."""
+        pts = []
+        for seg in cu.as_list(cu.try_call(sketch, "GetSketchSegments")):
+            p = None if cu.try_call(seg, "ConstructionGeometry") else cu.try_call(seg, "GetStartPoint2")
+            if p is not None:
+                pts.append([float(cu.call(p, c)) for c in "XYZ"])
+        near = []
+        if pts:
+            mid = cu.transform_point(xform, [sum(c) / len(pts) for c in zip(*pts)], inverse=True)
+            for seg in self._curve_segments(doc, path):
+                q = cu.as_list(cu.try_call(seg, "GetClosestPointOn", *mid))
+                if len(q) >= 3:
+                    near.append(math.dist(q[:3], mid))
+        return bool(near) and min(near) < 0.5 * min(math.dist(p, mid) for p in ends) - 1e-6
+
+    def _path_warning(self, doc, profile, path, unit=None) -> str:
+        """
+        SolidWorks sweeps only part of the path, without any error, when the profile is not at
+        an end of it: the profile plane misses both ends, or (helix) the plane goes through an
+        end but the profile sits at another crossing. Returns a warning for that case, else "".
+        """
+        try:
+            ends = self._path_ends(doc, path)
+            sketch = cu.try_call(cu.find_feature(doc, profile), "GetSpecificFeature2") \
+                if isinstance(profile, str) and ends else None
+            if sketch is None:
+                return ""
+            xform = cu.call(sketch, "ModelToSketchTransform")
+            on_plane = [p for p in ends if abs(cu.transform_point(xform, p)[2]) < 1e-6]
+            if on_plane and not self._nearer_than_ends(doc, sketch, xform, path, on_plane):
+                return ""
+            at = " and ".join(str([round(self._units.from_meters(v, unit), 4) for v in p]) for p in ends)
+            return (f"WARNING: {profile} is not at an end of the path, so only part of the path may be swept. "
+                    f"The path ends are {at}; sketch the profile there")
+        except Exception as e:  # noqa: BLE001
+            logger.debug(f"path check skipped: {e}")
+            return ""
 
     def _pick_profiles(self, doc, items: List, mark, unit=None) -> None:
         """Append profiles with mark(1), mark(2)...; open profiles are picked at matching ends."""
@@ -197,8 +256,13 @@ class SurfacePlusOperations:
         doc.FeatureManager.InsertSweepSurface3(False, twist, True, False, 0, 0, 0, True, True,
                                                math.radians(twist_angle or 0.0), True,
                                                bool(circular_diameter), dia, 0)
-        return self._finish_feature(doc, before, "surface sweep",
-                                    "The path must start on the profile plane; guides must touch the profile")
+        r = self._finish_feature(doc, before, "surface sweep",
+                                 "The path must start on the profile plane; guides must touch the profile")
+        warning = self._path_warning(doc, profile, path, unit) if r["success"] else ""
+        if warning:
+            r["message"] += f". {warning}"
+            r["data"]["warning"] = warning
+        return r
 
     @tool_guard
     def boundary_surface(self, direction1: List, direction2: List = None, closed: bool = False,
@@ -308,7 +372,7 @@ class SurfacePlusOperations:
         before = self._last_name(doc)
         doc.ClearSelection2(True)
         for t in (mutual_surfaces or [tool]):
-            self._pick(doc, t, 0, unit, ("SURFACEBODY", "SKETCH", "PLANE", "REFERENCECURVES"))
+            self._pick(doc, t, 0, unit, ("SURFACEBODY", "SKETCH", "PLANE", "REFERENCECURVES", "REFCURVE"))
         fm = doc.FeatureManager
         if not fm.PreTrimSurface(bool(mutual_surfaces), True, False, not keep):
             return self._result(False, "Trim failed: the tool does not intersect a surface", SwErrors.swFeatureError)

@@ -209,6 +209,31 @@ def loftsweep():
     save(P("sweep.SLDPRT"))
     A.capture_view("isometric", 800, 600, P("sweep.png"))
 
+    # helix as path: solid spring, cut thread, profile that is not at the start of the helix
+    volume = lambda: A.get_mass_properties()["data"].get("volume")
+    step("new part (spring)", A.create_new_part())
+    hx = A.helix(_sketch("Top", lambda: A.draw_circle(0, 0, 10)), pitch=5, revolutions=6)["data"]["feature"]
+    step("sweep circular along helix", A.sweep(hx, circular_diameter=2))
+    _near("spring volume", volume(), 1188.1, 1)
+    step("new part (thread)", A.create_new_part())
+    A.create_sketch("Top")
+    A.draw_circle(0, 0, 10)
+    A.extrude(30)
+    r = step("helix for thread", A.helix(_sketch("Top", lambda: A.draw_circle(0, 0, 10)), pitch=3, revolutions=8,
+                                         start_angle=90))
+    check("helix start returned", r["data"].get("start") == [10.0, 0.0, 0.0], str(r["data"].get("start")))
+    tri = _sketch("Front", lambda: (A.draw_line(8.5, 0, 10.5, -1.15), A.draw_line(10.5, -1.15, 10.5, 1.15),
+                                    A.draw_line(10.5, 1.15, 8.5, 0)))
+    v0 = volume()
+    r = step("cut thread along helix", A.sweep(r["data"]["feature"], profile=tri, cut=True))
+    _near("thread volume", v0 - volume(), 622, 6)
+    check("no warning at the helix start", "warning" not in r["data"])
+    step("new part (profile off the start)", A.create_new_part())
+    hx = A.helix(_sketch("Top", lambda: A.draw_circle(0, 0, 10)), pitch=5, revolutions=3)["data"]["feature"]
+    off = _sketch("Right", lambda: A.draw_rectangle(9, -1, 11, 1))       # z = -10, the helix starts at z = +10
+    r = step("sweep, profile off the start", A.sweep(hx, profile=off))
+    check("partial sweep warned", "warning" in r["data"], r["data"].get("warning", ""))
+
 
 # ---------------------------------------------------------------------------
 def drawing():
@@ -692,7 +717,11 @@ def curves():
     A.draw_circle(0, 0, 20)
     A.extrude(30)
     cyl = {"face_index": _faces(face_type="cylinder")[0]["index"]}
-    step("projected curve", A.project_curve(_sketch("Front", lambda: A.draw_line(-10, 10, 10, 15)), [cyl]))
+    pc = step("projected curve", A.project_curve(_sketch("Front", lambda: A.draw_line(-10, 10, 10, 15)), [cyl]))
+    for label, tool in (("surface", A.sweep_surface), ("solid", A.sweep)):
+        r = step(f"{label} sweep along projected curve", tool(pc["data"]["feature"], circular_diameter=3))
+        if r["success"]:
+            A.delete_feature(r["data"]["feature"])
     cut = _sketch("Front", lambda: A.draw_line(-30, 20, 30, 20))
     r = step("split line (sketch)", A.split_line([cyl], sketch=cut))
     check("one more face", r["success"] and r["data"]["faces_after"] == r["data"]["faces_before"] + 1)

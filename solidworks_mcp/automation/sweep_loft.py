@@ -35,9 +35,9 @@ class SweepLoftOperations:
         cu.close_active_sketch(doc)
 
     def _select_curve(self, doc, spec, mark: int, unit=None) -> bool:
-        """Sketch name (str) or a reference spec dict (edge_index, name/type...)."""
+        """Sketch or curve (helix, composite, projected, XYZ) name, or a reference spec dict (edge_index...)."""
         if isinstance(spec, str):
-            return cu.select_by_id(doc, spec, "SKETCH", 0, 0, 0, True, mark)
+            return any(cu.select_by_id(doc, spec, t, 0, 0, 0, True, mark) for t in cu.CURVE_TYPES)
         return self._select_ref(doc, spec, True, mark, unit)
 
     def _new_feature_name(self, doc, before: str) -> str:
@@ -95,7 +95,7 @@ class SweepLoftOperations:
               merge: bool = True, unit: str = None) -> Dict:
         """
         Sweep `profile` sketch (or a circle of `circular_diameter`) along `path`
-        (sketch name or edge reference). twist_angle in degrees along the path.
+        (sketch or curve name, e.g. a helix, or edge reference). twist_angle in degrees along the path.
         """
         try:
             doc, err = self.get_active_doc()
@@ -137,8 +137,10 @@ class SweepLoftOperations:
                     "Sweep failed. Check: profile is closed and pierces the path start; path has no "
                     "radius smaller than the profile; guides pierce the profile.", SwErrors.swFeatureError)
             what = f"Ø{circular_diameter}" if circ else profile
-            return self._result(True, f"{'Cut-' if cut else ''}Sweep {what} along {path} → {name}",
-                                SwErrors.swSuccess, {"feature": name})
+            warning = self._path_warning(doc, profile, path, unit)
+            return self._result(True, f"{'Cut-' if cut else ''}Sweep {what} along {path} → {name}"
+                                + (f". {warning}" if warning else ""), SwErrors.swSuccess,
+                                {"feature": name, **({"warning": warning} if warning else {})})
         except Exception as e:
             logger.error(f"sweep error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFeatureError)

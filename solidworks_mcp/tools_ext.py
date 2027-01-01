@@ -407,8 +407,8 @@ TOOL_TABLE: Dict[str, Tuple[str, Dict, List[str], str]] = {
 
     # ------------------------------------------------------------ loft / sweep
     "loft": (
-        "Loft (boss or cut) through >= 2 closed profile sketches in order, optional guide curves. "
-        "Sketch profiles on offset planes first (create_ref_plane, then create_sketch(plane=<name>)).",
+        "Loft (boss or cut) through >= 2 closed profile sketches in order, optional guides (sketch or "
+        "curve names). Sketch profiles on offset planes first (create_ref_plane, then create_sketch(plane=<name>)).",
         _p(profiles=STR_LIST, guides={"type": "array", "items": {}},
            cut={"type": "boolean", "default": False}, closed={"type": "boolean", "default": False},
            start_tangency={"type": "string", "enum": ["none", "normal", "direction", "all_faces"], "default": "none"},
@@ -417,8 +417,9 @@ TOOL_TABLE: Dict[str, Tuple[str, Dict, List[str], str]] = {
         ["profiles"], "loft"),
     "sweep": (
         "Sweep (boss or cut) a profile sketch — or a circle of circular_diameter — along a path "
-        "(sketch name or {\"edge_index\": n}). Optional guides and twist (degrees).",
-        _p(path={"description": "Path sketch name or reference object"},
+        "(sketch or curve name, e.g. a helix for springs and threads, or {\"edge_index\": n}). Sketch the profile at "
+        "an end of the path. Optional guides and twist (degrees).",
+        _p(path={"description": "Path: sketch or curve name (helix, composite, XYZ curve) or reference object"},
            profile={"type": "string"}, circular_diameter={"type": "number"},
            guides={"type": "array", "items": {}}, cut={"type": "boolean", "default": False},
            twist_angle={"type": "number", "default": 0},

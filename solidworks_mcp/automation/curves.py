@@ -62,8 +62,14 @@ class CurveOperations:
                 _HELIX_DEF[kind], self._units.to_meters(height or 0.0, unit),
                 self._units.to_meters(pitch or 0.0, unit), float(revolutions or 0.0),
                 math.radians(taper_angle), math.radians(start_angle))
-        return self._finish_feature(doc, before, f"{'spiral' if spiral else 'helix'} from {name}",
-                                    "The sketch must contain one circle")
+        r = self._finish_feature(doc, before, f"{'spiral' if spiral else 'helix'} from {name}",
+                                 "The sketch must contain one circle")
+        ends = self._path_ends(doc, r["data"]["feature"]) if r["success"] else []
+        if ends:                                     # a sweep profile must be sketched at one of these
+            r["data"]["start"], r["data"]["end"] = (
+                [round(self._units.from_meters(v, unit), 4) for v in p] for p in ends)
+            r["message"] += f", starts at {r['data']['start']}"
+        return r
 
     @tool_guard
     def project_curve(self, sketch: str, faces: List[Dict], reverse: bool = False, unit: str = None) -> Dict:
@@ -92,7 +98,7 @@ class CurveOperations:
         before = self._last_name(doc)
         doc.ClearSelection2(True)
         for i in items:
-            self._pick(doc, i, 1, unit, ("SKETCH", "REFERENCECURVES"))
+            self._pick(doc, i, 1, unit, cu.CURVE_TYPES)
         cu.call(doc, "InsertCompositeCurve")
         r = self._finish_feature(doc, before, f"composite curve from {len(items)} item(s)",
                                  "The items must connect end to end")

@@ -168,6 +168,11 @@ def as_list(value) -> List[Any]:
 # Selection helpers
 # ----------------------------------------------------------------------------
 
+# SelectByID2 types of a path / guide / profile given by name. A projected curve is a REFCURVE,
+# every other curve (helix, composite, XYZ) is REFERENCECURVES (verified on SW 2026).
+CURVE_TYPES = ("SKETCH", "REFERENCECURVES", "REFCURVE")
+
+
 def select_by_id(doc, name: str, sel_type: str, x: float = 0.0, y: float = 0.0,
                  z: float = 0.0, append: bool = False, mark: int = 0) -> bool:
     """IModelDocExtension::SelectByID2 with the Callout fallback chain."""

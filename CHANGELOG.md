@@ -5,6 +5,7 @@ Numbering continues from the original project (server 4.0.0 by Samsaam Ali Baig)
 
 | Version | Date | Tools | Summary |
 |---|---|---|---|
+| 4.5.1 | 2027-01-01 | 149 | Fix: solid `sweep` and `loft` accept curves (helix, composite, XYZ); warning when only part of a path is swept |
 | 4.5.0 | 2027-01-01 | 149 | Surfacing: sweep, boundary, fill, trim, extend, ruled, mid-surface, replace face, body check; curves; bounding box |
 | 4.4.1 | 2027-01-01 | 132 | Fixes: early-bound COM calls, `delete_body`, reconnect after a SolidWorks restart; much faster face/edge reading |
 | 4.4.0 | 2026-10-26 | 132 | Surface, sheet metal, multi-body, mold/3D-print tools, advanced mates, BOM CSV, Pack and Go, drawing tables |
@@ -14,6 +15,21 @@ Numbering continues from the original project (server 4.0.0 by Samsaam Ali Baig)
 | 4.1.0 | 2026-10-25 | 58 | Selection & topology, parametric edit, patterns, export, basic assembly; installer |
 | 4.0.0 | 2026-03-22 | 25 | Original server, fixed for SolidWorks 2025 (Samsaam Ali Baig) |
 | 3.0.0 | 2026-03-22 | 22 | Original package release (Samsaam Ali Baig) |
+
+## 4.5.1 — 2027-01-01 (149 tools)
+
+**Fixes**
+- `sweep`: the path and guides can be curves given by name (helix, composite, projected, XYZ curve), so springs and cut
+  threads are one call. It only accepted sketches before ("Path 'Helix/Spiral1' not found"). Same for `loft` guides.
+- `sweep`, `sweep_surface`: SolidWorks sweeps only part of the path, without an error, when the profile is not at an end
+  of it. This is now reported as a warning with the coordinates of the path ends.
+- Projected curves could not be selected by name, so `sweep_surface`, `fill_surface` and the other surface tools did not
+  accept them (4.5.0).
+- `helix` returns its start and end points, where the sweep profile has to be sketched.
+
+**Tests**
+- Smoke section `loftsweep`: 12 new checks (spring and thread volume, partial sweep warning); `curves`: 2 (sweep
+  along a projected curve).
 
 ## 4.5.0 — 2027-01-01 (149 tools, +17)
 

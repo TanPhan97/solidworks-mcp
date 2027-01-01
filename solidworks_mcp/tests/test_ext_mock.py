@@ -1311,3 +1311,63 @@ def test_open_edge_loops():
     assert [(sorted(lp["edges"]), lp["closed"]) for lp in loops] == [([0, 1, 2, 3], True), ([9], True)]
     assert _loops(e[:3])[0]["closed"] is False
     assert _loops([]) == []
+
+
+def _curves_only(doc, *names, kind="REFERENCECURVES"):
+    """SelectByID2 that knows `names` only as `kind` (helix: REFERENCECURVES, projected curve: REFCURVE)."""
+    real = doc.Extension.SelectByID2
+
+    def select(name, typ, *rest):
+        return False if (typ == kind) != (name in names) else real(name, typ, *rest)
+    doc.Extension.SelectByID2 = select
+
+
+def test_sweep_and_loft_accept_curves(sw):
+    a, doc = sw
+    _curves_only(doc, "Helix/Spiral1", "Curve1")
+    assert a.sweep("Helix/Spiral1", circular_diameter=2)["success"]
+    assert _marks(doc, "Helix/Spiral1") == [("Helix/Spiral1", 4)]
+    assert a.sweep("Sketch3", profile="Sketch1", guides=["Curve1"])["success"]
+    assert a.loft(["Sketch1", "Sketch3"], guides=["Curve1"])["success"]
+    assert _marks(doc, "Curve1") == [("Curve1", 2)] * 2
+
+
+def test_projected_curve_as_path(swt):
+    a, doc = swt
+    _curves_only(doc, "Curve1", kind="REFCURVE")
+    assert a.sweep("Curve1", circular_diameter=2)["success"]
+    assert a.sweep_surface("Curve1", circular_diameter=2)["success"]
+    assert _marks(doc, "Curve1") == [("Curve1", 4)] * 2
+
+
+class _Seg:
+    """Edge of a reference curve: fixed ends, fixed closest point."""
+
+    def __init__(self, ends, near):
+        self.ends, self.near = ends, near
+
+    def GetCurveParams2(self):
+        return tuple(self.ends[0]) + tuple(self.ends[1]) + (0.0,) * 5
+
+    def GetClosestPointOn(self, *_p):
+        return tuple(self.near)
+
+
+@pytest.mark.parametrize("profile_at,warned", [
+    ([0.0, 0.010, 0.0], False),       # at the start of the path
+    ([0.0, -0.010, 0.0], True),       # plane goes through the start, profile at another crossing
+    ([0.0, 0.010, 0.5], True)])       # plane misses both ends
+def test_sweep_warns_about_partial_path(sw, monkeypatch, profile_at, warned):
+    a, _doc = sw
+    ends = [[0.0, 0.010, 0.0], [0.0, 0.010, 0.015]]
+    point = type("P", (), dict(zip("XYZ", profile_at[:2] + [0.0])))()
+    line = type("L", (), {"ConstructionGeometry": False, "GetStartPoint2": lambda self: point})()
+    sketch = type("S", (), {"ModelToSketchTransform": profile_at[2], "GetSketchSegments": lambda self: (line,)})()
+    feat = type("F", (), {"GetSpecificFeature2": lambda self: sketch})()
+    monkeypatch.setattr(cu, "find_feature", lambda _d, _n: feat)
+    monkeypatch.setattr(cu, "transform_point", lambda z, p, inverse=False: [p[0], p[1], p[2] + (z if inverse else -z)])
+    a._curve_segments = lambda _d, _i: [_Seg(ends, [0.0, profile_at[1], 0.001])]
+    text = a._path_warning(None, "Sketch2", "Helix/Spiral1")
+    assert bool(text) == warned
+    if warned:
+        assert "[0.0, 10.0, 0.0]" in text

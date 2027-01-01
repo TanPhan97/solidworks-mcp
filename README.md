@@ -1,7 +1,7 @@
 # SolidWorks MCP Server
 
 Control SolidWorks from Claude in plain language: parts, assemblies, drawings, exports.
-**149 tools** — parts, surfaces, curves, sheet metal, assemblies, drawings · v4.5.0 · tested live on **SOLIDWORKS 2026** · Windows · Python 3.10+
+**149 tools** — parts, surfaces, curves, sheet metal, assemblies, drawings · v4.5.1 · tested live on **SOLIDWORKS 2026** · Windows · Python 3.10+
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-stdio-green.svg)](https://modelcontextprotocol.io/)
@@ -82,8 +82,8 @@ Logs go to `solidworks_mcp/solidworks_mcp.log`; stdout is reserved for MCP.
 ## Testing
 
 ```bat
-.venv\Scripts\python.exe -m pytest -q solidworks_mcp\tests          :: offline, fake COM (73 tests)
-.venv\Scripts\python.exe scripts\smoke_test.py D:\swmcp_test        :: live, SolidWorks open (279 checks, 16 sections)
+.venv\Scripts\python.exe -m pytest -q solidworks_mcp\tests          :: offline, fake COM (78 tests)
+.venv\Scripts\python.exe scripts\smoke_test.py D:\swmcp_test        :: live, SolidWorks open (293 checks, 16 sections)
 ```
 
 Use a new output folder for each smoke run. SolidWorks cannot open two files with the same name.
