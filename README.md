@@ -1,7 +1,7 @@
 # SolidWorks MCP Server
 
 Control SolidWorks from Claude in plain language: parts, assemblies, drawings, exports.
-**132 tools** — parts, surfaces, sheet metal, assemblies, drawings · v4.4.0 · tested live on **SOLIDWORKS 2026** · Windows · Python 3.10+
+**132 tools** — parts, surfaces, sheet metal, assemblies, drawings · v4.4.1 · tested live on **SOLIDWORKS 2026** · Windows · Python 3.10+
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![MCP](https://img.shields.io/badge/MCP-stdio-green.svg)](https://modelcontextprotocol.io/)

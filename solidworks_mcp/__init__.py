@@ -3,11 +3,11 @@ SolidWorks MCP Package
 ----------------------
 Model Context Protocol server for SolidWorks automation.
 
-Version: 4.4.0
+Version: 4.4.1
 Author: Samsaam Ali Baig
 """
 
-__version__ = "4.4.0"
+__version__ = "4.4.1"
 __author__ = "Samsaam Ali Baig"
 
 from .automation import SolidWorksAutomation

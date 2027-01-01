@@ -238,7 +238,7 @@ class PartMoldOperations:
                 return self._result(False, "Body not found (list_bodies)", SwErrors.swInvalidInput)
             doc.ClearSelection2(True)
             for i, o in enumerate(objs):
-                o.Select2(i > 0, 0)
+                o.Select2(i > 0, None)
             feat = doc.FeatureManager.InsertDeleteBody2(bool(keep))
             if feat is None:
                 return self._result(False, "Delete/Keep body failed", SwErrors.swFeatureError)

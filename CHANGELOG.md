@@ -5,6 +5,7 @@ Numbering continues from the original project (server 4.0.0 by Samsaam Ali Baig)
 
 | Version | Date | Tools | Summary |
 |---|---|---|---|
+| 4.4.1 | 2027-01-01 | 132 | Fixes: early-bound COM calls, `delete_body`, reconnect after a SolidWorks restart; much faster face/edge reading |
 | 4.4.0 | 2026-10-26 | 132 | Surface, sheet metal, multi-body, mold/3D-print tools, advanced mates, BOM CSV, Pack and Go, drawing tables |
 | 4.3.1 | 2026-10-26 | 105 | Audit fixes: COM signatures, `close_document` safety |
 | 4.3.0 | 2026-10-26 | 105 | Single tool registry; part / assembly / drawing additions; many fixes |
@@ -12,6 +13,21 @@ Numbering continues from the original project (server 4.0.0 by Samsaam Ali Baig)
 | 4.1.0 | 2026-10-25 | 58 | Selection & topology, parametric edit, patterns, export, basic assembly; installer |
 | 4.0.0 | 2026-03-22 | 25 | Original server, fixed for SolidWorks 2025 (Samsaam Ali Baig) |
 | 3.0.0 | 2026-03-22 | 22 | Original package release (Samsaam Ali Baig) |
+
+## 4.4.1 — 2027-01-01 (132 tools)
+
+**Fixes**
+- `list_faces`, `list_edges` and tools that use them: `CommandInProgress` is set while reading and then restored
+  (30-face part: `list_faces` about 8.5 s → 0.2 s).
+- `open_document`, `activate_document`: failed with early-bound SolidWorks objects.
+- `import_file` with `save_as`: `SaveAs` failed with early-bound objects; same change in `save_document` and copies.
+- `delete_body`: always failed (wrong `Select2` argument).
+- Connection check really calls SolidWorks, so a restarted SolidWorks should be detected (not yet tried with a live restart).
+- The server log records the error name and message of failed tools.
+
+**Tests**
+- `pytest.ini`: plain `pytest` runs only the unit tests, not the live smoke test.
+- Smoke test no longer depends on component order.
 
 ## 4.4.0 — 2026-10-26 (132 tools, +27)
 

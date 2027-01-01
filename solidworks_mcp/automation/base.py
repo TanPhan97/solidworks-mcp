@@ -18,6 +18,7 @@ import pythoncom
 from ..constants import SwErrors, SwPlanes, SwDocumentTypes, SwViews
 from ..config import get_config
 from ..utils import UnitConverter, find_solidworks, find_template
+from . import com_utils as cu
 
 logger = logging.getLogger(__name__)
 
@@ -51,19 +52,14 @@ class SolidWorksAutomation:
             return False
         
         try:
-            # Test connection by accessing a property
-            _ = self._sw_app.RevisionNumber
+            # cu.call really invokes the member; reading a bound method makes no COM call
+            cu.call(self._sw_app, "RevisionNumber")
             return True
-        except:
-            try:
-                # Some versions use method instead of property
-                _ = self._sw_app.RevisionNumber()
-                return True
-            except:
-                self._connected = False
-                self._sw_app = None
-                return False
-    
+        except Exception:  # noqa: BLE001
+            self._connected = False
+            self._sw_app = None
+            return False
+
     @property
     def units(self) -> UnitConverter:
         """Get unit converter"""

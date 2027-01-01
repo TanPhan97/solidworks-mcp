@@ -10,6 +10,7 @@ VARIANT wrappers needed for ByRef / empty / array parameters.
 import os
 import types
 import logging
+from contextlib import contextmanager
 from typing import Any, List, Sequence
 
 import win32com.client
@@ -94,6 +95,25 @@ def first_ok(*attempts, log_prefix: str = ""):
         except Exception as e:  # noqa: BLE001
             logger.debug(f"{log_prefix} attempt {i} failed: {e}")
     return None, -1
+
+
+@contextmanager
+def fast_com(sw_app):
+    """CommandInProgress=True while many small COM reads run; the old value is always restored."""
+    old = None
+    try:
+        old = bool(sw_app.CommandInProgress)
+        sw_app.CommandInProgress = True
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"CommandInProgress not available: {e}")
+    try:
+        yield
+    finally:
+        if old is not None:
+            try:
+                sw_app.CommandInProgress = old
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"CommandInProgress not restored: {e}")
 
 
 # ----------------------------------------------------------------------------
@@ -365,7 +385,7 @@ def save_copy(sw_app, doc, path: str):
     e, w = byref_int(0), byref_int(0)
     ok = False
     try:
-        r = doc.Extension.SaveAs(path, 0, 1 | 2, nothing(), e, w)      # Silent | Copy
+        r = call(doc.Extension, "SaveAs", path, 0, 1 | 2, nothing(), e, w)      # Silent | Copy
         ok = bool(r[0] if isinstance(r, tuple) else r)
     except Exception as ex:  # noqa: BLE001
         logger.debug(f"Extension.SaveAs {path} failed: {ex}")

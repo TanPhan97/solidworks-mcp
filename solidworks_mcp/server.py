@@ -4,7 +4,7 @@ SolidWorks MCP Server
 Thin MCP layer: every tool is declared once in tools_ext.TOOL_TABLE and
 implemented as a method of automation.SolidWorksAutomation.
 
-Version: 4.4.0
+Version: 4.4.1
 Original author: Samsaam Ali Baig (v3/v4, MIT). Extended by Tan Phan.
 """
 
@@ -22,7 +22,7 @@ from .automation import SolidWorksAutomation
 from .config import get_config
 from .tools_ext import ext_tools, has_tool, dispatch
 
-__version__ = "4.4.0"
+__version__ = "4.4.1"
 
 config = get_config()
 LOG_FILE = Path(__file__).parent / config.log_file
@@ -59,6 +59,8 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent | ImageConte
             return [TextContent(type="text", text=f"[ERROR] Unknown tool: {name}")]
         result = dispatch(sw_automation, name, arguments or {})
         logger.info(f"Result: success={result.get('success')}")
+        if not result.get("success"):
+            logger.warning(f"Failed: {name}: {result.get('error_name')}: {str(result.get('message'))[:2000]}")
         image_b64 = result["data"].pop("_image_png_b64", None) if isinstance(result.get("data"), dict) else None
         content = [TextContent(type="text", text=format_result(result))]
         if image_b64:

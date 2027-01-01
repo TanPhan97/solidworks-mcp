@@ -91,6 +91,10 @@ class SelectionOperations:
         return bodies
 
     def _edge_records(self, doc) -> List[Dict]:
+        with cu.fast_com(self.app):
+            return self._read_edges(doc)
+
+    def _read_edges(self, doc) -> List[Dict]:
         records = []
         idx = 0
         for b_i, body in enumerate(self._get_bodies(doc)):
@@ -128,6 +132,10 @@ class SelectionOperations:
         return records
 
     def _face_records(self, doc) -> List[Dict]:
+        with cu.fast_com(self.app):
+            return self._read_faces(doc)
+
+    def _read_faces(self, doc) -> List[Dict]:
         records = []
         idx = 0
         for b_i, body in enumerate(self._get_bodies(doc)):

@@ -213,7 +213,7 @@ class DocumentOperations:
                     filepath += ext
                 os.makedirs(os.path.dirname(filepath) or ".", exist_ok=True)
                 # swSaveAsCurrentVersion=0, swSaveAsOptions_Silent=1
-                r = doc.Extension.SaveAs(filepath, 0, 1, cu.nothing(), e, w)
+                r = cu.call(doc.Extension, "SaveAs", filepath, 0, 1, cu.nothing(), e, w)
                 ok = bool(r[0] if isinstance(r, tuple) else r) and os.path.isfile(filepath)
             else:
                 if not self._get_doc_path(doc):

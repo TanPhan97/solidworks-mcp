@@ -191,7 +191,7 @@ class BatchImportOperations:
                     target += want
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 e, w = cu.byref_int(0), cu.byref_int(0)
-                r = doc.Extension.SaveAs(target, 0, 1, cu.nothing(), e, w)
+                r = cu.call(doc.Extension, "SaveAs", target, 0, 1, cu.nothing(), e, w)
                 ok = bool(r[0] if isinstance(r, tuple) else r) and os.path.isfile(target)
                 info["saved_as"] = target if ok else None
                 if not ok:

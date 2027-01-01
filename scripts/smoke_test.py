@@ -299,7 +299,7 @@ def asmplus():
     step("new assembly", A.create_new_assembly())
     step("insert plate A", A.insert_component(plate, 0, 0, 0))
     step("insert plate B (overlapping)", A.insert_component(plate, 20, 0, 0))
-    comps = [c["name"] for c in A.list_components()["data"]["components"]]
+    comps = sorted(c["name"] for c in A.list_components()["data"]["components"])
     print("  components:", comps)
     a, b = comps[0], comps[1]
     step("fix A", A.fix_component([a]))
@@ -426,7 +426,7 @@ def asmtools():
     for nm, x, y, z in (("pin6", 0, 40, 0), ("pin6", 30, 40, 0), ("pin6", -80, 0, 60), ("pin6", -60, 0, 60),
                         ("tab", 60, 40, 50), ("blk", 150, 0, 0), ("blk", -150, 0, 0), ("blk", 0, 0, 150)):
         A.insert_component(P(nm + ".SLDPRT"), x, y, z)
-    comps = [c["name"] for c in A.list_components()["data"]["components"]]
+    comps = sorted(c["name"] for c in A.list_components()["data"]["components"])
     print("  components:", comps)
     base = comps[0]
     pins = [c for c in comps if c.startswith(f"pin6_{TAG}")]
