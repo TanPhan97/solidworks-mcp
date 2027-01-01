@@ -19,6 +19,9 @@ sections (default: all, in order):
   asmtools   advanced mates, BOM CSV, Pack and Go
   drawtools  revision, hole table, auxiliary view, broken-out section
   surface    surface extrude/revolve/planar/offset/loft, knit to solid, thicken, cut, delete face
+  surfplus   sweep, boundary, tangent loft, check + fill, untrim, extend
+  surftrim   trim (kept side checked), mid-surface, move/copy, ruled, replace face
+  curves     XYZ curve, helix, projected and composite curve, split line, bounding box
 
 Each step prints PASS/FAIL; results also go to smoke_<sections>.json in output_dir.
 Can be exec()'d inside the MCP server (execute_python): set SMOKE_ARGS first.
@@ -38,7 +41,7 @@ from solidworks_mcp.automation import SolidWorksAutomation  # noqa: E402
 ARGS = globals().get("SMOKE_ARGS") or sys.argv[1:]
 OUT = os.path.abspath(ARGS[0]) if ARGS else os.path.join(os.path.expanduser("~"), "swmcp_smoke")
 ALL = ["core", "parts", "loftsweep", "drawing", "batch", "partplus", "asmplus", "drawplus",
-       "mold", "smetal", "asmtools", "drawtools", "surface"]
+       "mold", "smetal", "asmtools", "drawtools", "surface", "surfplus", "surftrim", "curves"]
 SECTIONS = ARGS[1:] or ALL
 os.makedirs(OUT, exist_ok=True)
 
@@ -555,10 +558,164 @@ def surface():
     A.capture_view("isometric", 800, 600, os.path.join(OUT, "surf_revloft.png"))
 
 
+def _sketch(plane, draw):
+    A.create_sketch(plane)
+    draw()
+    A.close_sketch()
+    return last_feature()
+
+
+def _faces(**kw):
+    return A.list_faces(**kw)["data"]["faces"]
+
+
+def _edge(test):
+    return {"edge_index": next(e["index"] for e in A.list_edges()["data"]["edges"] if test(e))}
+
+
+def _near(label, value, want, tol=0.05):
+    check(label, abs((value or 0) - want) <= tol, f"{value} (want {want:.4f})")
+
+
+def _rejected(label, r):
+    check(label, not r["success"], r["message"])
+
+
+def surfplus():
+    area = lambda: sum(f["area"] for f in _faces())
+    line = lambda *p: (lambda: A.draw_line(*p))
+    # sweep
+    step("new part (sweep)", A.create_new_part())
+    prof, path = _sketch("Front", line(-10, 0, 10, 0)), _sketch("Right", line(0, 0, 50, 0))
+    step("sweep surface", A.sweep_surface(path, profile=prof))
+    _near("sweep area", area(), 1000)
+    step("circular sweep", A.sweep_surface(path, circular_diameter=6))
+    _near("circular sweep area", area(), 1000 + 50 * 6 * 3.14159265)
+    # boundary, tangent loft from an edge
+    step("new part (boundary)", A.create_new_part())
+    step("base surface", A.surface_extrude(30, _sketch("Front", line(-10, 0, 10, 0))))
+    pl = A.create_ref_plane({"plane": "Front"}, distance=60)["data"]["feature"]
+    end = _sketch(pl, line(10, 20, -10, 20))                       # drawn against the edge direction on purpose
+    at_end = lambda e: abs(e["mid"][2] - 30) < 1e-3 and abs(e["mid"][1]) < 1e-3
+    r = step("boundary surface edge -> sketch", A.boundary_surface([_edge(at_end), end]))
+    _near("boundary area", area(), 600 + 20 * 1300 ** 0.5)
+    A.delete_feature(r["data"]["feature"])        # its edge must not be picked for the tangent loft
+    end2 = _sketch(pl, line(-10, 20, 10, 20))
+    a0 = area()
+    step("tangent loft from edge", A.loft_surface([_edge(at_end), end2], start_tangency="all_faces"))
+    check("tangent loft is curved", area() - a0 > 20 * 1300 ** 0.5 + 5, f"{area() - a0}")
+    # hole -> check -> fill / untrim
+    step("new part (fill)", A.create_new_part())
+    sk = _sketch("Top", lambda: (A.draw_rectangle(-20, -20, 20, 20), A.draw_circle(0, 0, 5)))
+    step("planar with hole", A.planar_surface(sk))
+    loops = step("check bodies", A.check_bodies())["data"]["bodies"][0]["open_loops"]
+    check("2 open loops", len(loops) == 2)
+    hole = min(loops, key=lambda lp: len(lp["edges"]))["edges"]
+    step("fill hole", A.fill_surface([{"edge_index": i} for i in hole], "tangent", merge=True))
+    _near("filled area", area(), 1600)
+    step("new part (untrim)", A.create_new_part())
+    sk = _sketch("Top", lambda: (A.draw_rectangle(-20, -20, 20, 20), A.draw_circle(0, 0, 5)))
+    A.planar_surface(sk)
+    step("untrim hole", A.untrim_surface([{"face_index": 0}], edges="internal"))
+    _near("untrimmed area", area(), 1600)
+    step("extend edge 5", A.extend_surface([{"edge_index": 0}], distance=5))
+    _near("extended area", area(), 1800)
+
+
+def surftrim():
+    line = lambda *p: (lambda: A.draw_line(*p))
+    # trim: the picked side must be the one that is kept
+    step("new part (trim)", A.create_new_part())
+    A.surface_extrude(40, _sketch("Front", line(-20, 0, 20, 0)))
+    target = A.list_bodies("surface")["data"]["bodies"][0]["name"]
+    A.surface_extrude(60, _sketch("Right", line(-10, -5, -10, 15)), "mid_plane")      # plane z = 10
+    tool = next(b["name"] for b in A.list_bodies("surface")["data"]["bodies"] if b["name"] != target)
+    for label, kw, want in (
+            ("keep near side", dict(points=[[0, 0, 5]], tool=tool), [400, 1200]),
+            ("keep far side", dict(points=[[0, 0, 30]], tool=tool), [1200, 1200]),
+            ("remove near side", dict(points=[[0, 0, 5]], tool=tool, keep=False), [1200, 1200]),
+            ("mutual", dict(points=[[0, 0, 30], [0, 10, 10]], mutual_surfaces=[target, tool]), [900, 1200])):
+        r = step(f"trim {label}", A.trim_surface(**kw))
+        got = sorted(round(f["area"]) for f in _faces())
+        check(f"trim {label} result", got == want, f"{got} (want {want})")
+        if r["success"]:
+            A.delete_feature(r["data"]["feature"])
+    _rejected("trim: point off the surface rejected", A.trim_surface(points=[[0, 50, 30]], tool=tool))
+    # ruled, mid-surface, move / copy on a solid
+    step("new part (ruled)", A.create_new_part())
+    A.create_sketch("Top")
+    A.draw_rectangle(-20, -20, 20, 20)
+    A.extrude(10)
+    top, bottom = _faces(normal="+y")[0]["index"], _faces(normal="-y")[0]["index"]
+    step("mid-surface", A.mid_surface([{"face_index": top}, {"face_index": bottom}]))
+    mid = A.list_bodies("surface")["data"]["bodies"][0]["name"]
+    step("move mid-surface", A.move_copy_body([mid], translate=[0, 30, 0]))
+    _near("moved to y=35", A.get_bounding_box()["data"]["max"][1], 35, 1e-3)
+    step("new part (ruled 2)", A.create_new_part())
+    A.create_sketch("Top")
+    A.draw_rectangle(-20, -20, 20, 20)
+    A.extrude(10)
+    top = _faces(normal="+y")[0]["index"]
+    rim = [{"edge_index": e["index"]} for e in A.list_edges(on_face_index=top)["data"]["edges"]]
+    step("ruled tapered 10 deg", A.ruled_surface(rim, 5, "tapered", {"plane": "Top"}, angle=10))
+    _near("taper width", A.get_bounding_box()["data"]["size"][0], 41.7365, 1e-3)
+    # replace face
+    step("new part (replace face)", A.create_new_part())
+    A.create_sketch("Top")
+    A.draw_rectangle(-10, -10, 10, 10)
+    A.extrude(10)
+    A.surface_extrude(40, _sketch("Front", line(-20, 12, 20, 16)), "mid_plane")
+    surf = A.list_bodies("surface")["data"]["bodies"][0]["name"]
+    step("replace top face", A.replace_face([{"face_index": _faces(normal="+y")[0]["index"]}], [surf]))
+    _near("volume after replace", A.get_mass_properties()["data"].get("volume"), 5600, 1)
+    save(P("surftrim.SLDPRT"))
+
+
+def curves():
+    step("new part (curves)", A.create_new_part())
+    step("XYZ curve", A.curve_through_points([[60, 0, 0], [70, 10, 5], [80, 0, 10]]))
+    circle = _sketch("Top", lambda: A.draw_circle(0, 0, 10))
+    hx = step("helix 4 x 5", A.helix(circle, pitch=5, revolutions=4))["data"]["feature"]
+    step("spring surface", A.sweep_surface(hx, circular_diameter=2))
+    _near("spring height", A.get_bounding_box()["data"]["size"][1], 22, 0.1)
+    spiral = _sketch("Top", lambda: A.draw_circle(120, 0, 10))
+    step("spiral", A.helix(spiral, pitch=5, revolutions=2, spiral=True))
+    _rejected("helix with one value rejected", A.helix(spiral, pitch=5))
+    l1 = _sketch("Front", lambda: A.draw_line(-60, 0, -50, 0))
+    l2 = _sketch("Front", lambda: A.draw_line(-50, 0, -50, 10))
+    l3 = _sketch("Front", lambda: A.draw_line(-90, 0, -80, 0))
+    step("composite curve", A.composite_curve([l1, l2]))
+    l4 = _sketch("Front", lambda: A.draw_line(-90, 30, -80, 30))
+    _rejected("disconnected composite rejected", A.composite_curve([l3, l4]))
+    step("new part (split line)", A.create_new_part())
+    A.create_sketch("Top")
+    A.draw_circle(0, 0, 20)
+    A.extrude(30)
+    cyl = {"face_index": _faces(face_type="cylinder")[0]["index"]}
+    step("projected curve", A.project_curve(_sketch("Front", lambda: A.draw_line(-10, 10, 10, 15)), [cyl]))
+    cut = _sketch("Front", lambda: A.draw_line(-30, 20, 30, 20))
+    r = step("split line (sketch)", A.split_line([cyl], sketch=cut))
+    check("one more face", r["success"] and r["data"]["faces_after"] == r["data"]["faces_before"] + 1)
+    pl = A.create_ref_plane({"plane": "Top"}, distance=5)["data"]["feature"]
+    low = {"face_index": max(_faces(face_type="cylinder"), key=lambda f: f["area"])["index"]}
+    step("split line (plane)", A.split_line([low], tool=pl))
+    areas = sorted(round(f["area"], 1) for f in _faces(face_type="cylinder"))
+    check("cylinder split 5 / 10 / 15", areas == [628.3, 1256.6, 1885.0], str(areas))
+    top = _faces(normal="+y")[0]["index"]
+    rim = [{"edge_index": e["index"]} for e in A.list_edges(on_face_index=top)["data"]["edges"]]
+    step("planar surface from edges", A.planar_surface(edges=rim))
+    path = P("curves.SLDPRT")
+    save(path)
+    step("new assembly (box)", A.create_new_assembly())
+    step("insert part", A.insert_component(path, 0, 0, 0))
+    _near("assembly box height", A.get_bounding_box()["data"]["size"][1], 30, 0.5)
+
+
 SECTION_FUNCS = {"core": core, "parts": parts, "loftsweep": loftsweep, "drawing": drawing, "batch": batch,
                  "partplus": partplus, "asmplus": asmplus, "drawplus": drawplus,
                  "mold": mold, "smetal": smetal, "asmtools": asmtools, "drawtools": drawtools,
-                 "surface": surface}
+                 "surface": surface, "surfplus": surfplus, "surftrim": surftrim,
+                 "curves": curves}
 for sec in SECTIONS:
     print(f"--- {sec} ---")
     try:

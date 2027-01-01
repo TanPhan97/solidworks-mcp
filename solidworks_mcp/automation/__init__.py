@@ -26,6 +26,8 @@ from .assembly_tools import AssemblyToolsOperations
 from .drawing_plus import DrawingPlusOperations
 from .sheet_metal import SheetMetalOperations
 from .surfaces import SurfaceOperations
+from .surfaces_plus import SurfacePlusOperations
+from .curves import CurveOperations
 
 
 class SolidWorksAutomation(CoreOperations, _BaseAutomation, DocumentOperations,
@@ -38,7 +40,8 @@ class SolidWorksAutomation(CoreOperations, _BaseAutomation, DocumentOperations,
                            PartPlusOperations, AssemblyPlusOperations,
                            PartMoldOperations, AssemblyToolsOperations,
                            DrawingPlusOperations, SheetMetalOperations,
-                           SurfaceOperations):
+                           SurfaceOperations, SurfacePlusOperations,
+                           CurveOperations):
     """
     Complete SolidWorks automation class
     

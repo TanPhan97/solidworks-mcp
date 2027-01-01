@@ -1174,3 +1174,140 @@ def test_call_does_not_hide_unrelated_type_errors():
     with pytest.raises(TypeError, match="boom"):
         cu.call(Obj(), "M", 1)
     assert Obj.n == 1
+
+
+# ----------------------------------------------------------------------------
+# v4.5 surfaces and curves (call shapes verified live on SW 2026)
+# ----------------------------------------------------------------------------
+
+@pytest.fixture
+def swt(sw):
+    """`sw` whose feature tree grows by one with every Insert* call, like SolidWorks."""
+    a, doc = sw
+    tree = []
+
+    def grow(name):
+        def call(*args):
+            doc.calls.append((name, args))
+            tree.append(f"New{len(tree)}")
+            return True
+        return call
+    for n in ("InsertExtendSurface", "InsertFeatureReplaceFace", "InsertSplitLineProject", "InsertHelix",
+              "InsertLoftRefSurface2", "InsertPlanarRefSurface"):
+        setattr(doc, n, grow(n))
+    for n in ("InsertSweepSurface3", "InsertFillSurface2", "InsertSplitLineIntersect", "InsertNetBlend2",
+              "InsertMoveCopyBody2"):
+        setattr(doc.FeatureManager, n, grow(n))
+    a._last_name = lambda _doc: tree[-1] if tree else "Sketch3"
+    return a, doc
+
+
+def _marks(doc, name=None):
+    return [(r[1], r[5]) for r in doc.sel_history if r[0] == "SelectByID2" and name in (None, r[1])]
+
+
+def test_sweep_surface_marks_and_twist(swt):
+    a, doc = swt
+    assert a.sweep_surface("Sketch3", profile="Sketch1", twist_angle=90)["success"]
+    args = fm_call(doc, "InsertSweepSurface3")
+    assert len(args) == 14 and args[1] == 8 and abs(args[9] - math.pi / 2) < 1e-12 and args[11] is False
+    assert _marks(doc) == [("Sketch1", 1), ("Sketch3", 4)]
+    assert not a.sweep_surface("Sketch3")["success"]
+    assert not a.sweep_surface("Sketch3", profile="Sketch1", circular_diameter=3)["success"]
+
+
+@pytest.mark.parametrize("continuity,mark", [("contact", 257), ("tangent", 513), ("curvature", 1025)])
+def test_fill_surface_continuity_marks(swt, continuity, mark):
+    a, doc = swt
+    assert a.fill_surface(["Sketch1"], continuity, merge=True)["success"]
+    assert _marks(doc) == [("Sketch1", mark)]
+    assert fm_call(doc, "InsertFillSurface2")[1] == 1 | 4
+
+
+def test_split_line_marks_depend_on_mode(swt):
+    a, doc = swt
+    face = {"point": [0, 0, 0], "type": "FACE"}
+    assert a.split_line([face], sketch="Sketch1")["success"]
+    assert _marks(doc) == [("Sketch1", 4), ("", 1)]
+    doc.sel_history.clear()
+    assert a.split_line([face], tool="Plane1")["success"]
+    assert _marks(doc) == [("Plane1", 16), ("", 32)]
+    assert not a.split_line([face])["success"]
+
+
+def test_boundary_marks_and_missing_curves(swt):
+    a, doc = swt
+    a._profile_ends = lambda _doc, _item: []
+    assert a.boundary_surface(["A", "B"], ["C"])["success"]
+    assert _marks(doc) == [("A", 8193), ("B", 16385), ("C", 8194)]
+    args = fm_call(doc, "InsertNetBlend2")
+    assert len(args) == 21 and args[:3] == (2, 2, 1)
+    assert not a.boundary_surface(["A"])["success"]
+
+
+def test_profiles_are_picked_at_matching_ends(swt):
+    a, doc = swt
+    ends = {"A": [[0, 0, 0], [1, 0, 0]], "B": [[1, 0, 5], [0, 0, 5]], "Circle": []}
+    a._profile_ends = lambda _doc, item: ends[item]
+    assert a.loft_surface(["A", "B", "Circle"])["success"]
+    assert [r[3] for r in doc.sel_history] == [(0, 0, 0), (0, 0, 5), (0, 0, 0)]
+
+
+@pytest.mark.parametrize("kw,ok,kind", [
+    (dict(pitch=5, revolutions=4), True, 0), (dict(height=20, revolutions=4), True, 1),
+    (dict(pitch=5, height=20), True, 2), (dict(pitch=5, revolutions=2, spiral=True), True, 3),
+    (dict(pitch=5), False, None), (dict(pitch=5, height=9, spiral=True), False, None),
+    (dict(pitch=5, height=9, revolutions=2), False, None)])
+def test_helix_definition(swt, kw, ok, kind):
+    a, doc = swt
+    r = a.helix("Sketch1", **kw)
+    assert r["success"] is ok
+    if ok:
+        args = fm_call(doc, "InsertHelix")
+        assert len(args) == 10 and args[4] == kind
+
+
+def test_trim_that_keeps_the_wrong_piece_is_removed(swt):
+    a, doc = swt
+    from solidworks_mcp.constants import SwErrors
+    removed, at = [], iter([object(), None])                 # piece found, but gone after the trim
+    doc.FeatureManager.PreTrimSurface = lambda *args: True
+    doc.FeatureManager.PostTrimSurface = lambda knit: None
+    a._select_piece = lambda _doc, p: next(at) is not None
+    a._surface_at = lambda _doc, p: next(at)
+    a._finish_feature = lambda *args, **kw: a._result(True, "ok", SwErrors.swSuccess, {"feature": "Surface-Trim1"})
+    a._remove_feature = lambda _doc, name: removed.append(name)
+    r = a.trim_surface([[0, 0, 5]], tool="S2")
+    assert not r["success"] and removed == ["Surface-Trim1"]
+
+
+class CountingApp:
+    """CommandInProgress as SW 2026 behaves: a counter read as a bool."""
+    n = 0
+    CommandInProgress = property(lambda s: s.n > 0, lambda s, v: setattr(s, "n", max(0, s.n + (1 if v else -1))))
+
+
+def test_fast_com_is_balanced_when_nested_or_failing():
+    app = CountingApp()
+    with cu.fast_com(app), cu.fast_com(app):
+        assert app.CommandInProgress
+    assert app.n == 0
+    with pytest.raises(RuntimeError), cu.fast_com(app):
+        raise RuntimeError
+    assert app.n == 0
+    app.CommandInProgress = True                             # someone else's command stays on
+    with cu.fast_com(app):
+        pass
+    assert app.n == 1
+
+
+def test_open_edge_loops():
+    from solidworks_mcp.automation.surfaces_plus import _loops
+    square = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+    e = [{"index": i, "start": square[i], "end": square[(i + 1) % 4]} for i in range(4)]
+    e[2]["start"], e[2]["end"] = e[2]["end"], e[2]["start"]                 # one reversed edge
+    circle = {"index": 9, "start": [5, 0, 0], "end": [5, 0, 0]}
+    loops = _loops([e[0], e[2], circle, e[1], e[3]])
+    assert [(sorted(lp["edges"]), lp["closed"]) for lp in loops] == [([0, 1, 2, 3], True), ([9], True)]
+    assert _loops(e[:3])[0]["closed"] is False
+    assert _loops([]) == []

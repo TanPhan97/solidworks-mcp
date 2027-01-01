@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 _END = {"blind": 0, "through_all": 1, "mid_plane": 6}
 _THICKEN_SIDE = {"side1": 0, "side2": 1, "both": 2}
 _DELETE_OPT = {"delete": 0, "patch": 1, "fill": 2}
+_LOFT_TANGENCY = {"none": 0, "normal": 1, "all_faces": 3}        # swTangencyType_e
 
 
 class SurfaceOperations:
@@ -140,16 +141,23 @@ class SurfaceOperations:
             logger.error(f"surface_revolve error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFeatureError)
 
-    def planar_surface(self, sketch: str = None) -> Dict:
-        """Planar surface bounded by a closed sketch."""
+    def planar_surface(self, sketch: str = None, edges: List[Dict] = None, unit: str = None) -> Dict:
+        """Planar surface bounded by a closed sketch, or by a closed planar loop of edges."""
         try:
             doc, err = self._surf_doc()
             if err:
                 return err
-            name = self._select_sketch(doc, sketch)
+            if edges:
+                name = f"{len(edges)} edge(s)"
+                doc.ClearSelection2(True)
+                for i, spec in enumerate(edges):
+                    if not self._select_ref(doc, spec, i > 0, 0, unit):
+                        return self._result(False, f"Could not select {spec}", SwErrors.swSelectionError)
+            else:
+                name = self._select_sketch(doc, sketch)
             before = self._last_name(doc)
             cu.call(doc, "InsertPlanarRefSurface")
-            feat, fail = self._new_feature_or_fail(doc, before, "Planar surface (closed planar sketch needed)")
+            feat, fail = self._new_feature_or_fail(doc, before, "Planar surface (closed planar loop needed)")
             if fail:
                 return fail
             return self._result(True, f"{feat} from {name}", SwErrors.swSuccess, {"feature": feat})
@@ -180,25 +188,31 @@ class SurfaceOperations:
         except Exception as e:
             return self._result(False, f"Error: {e}", SwErrors.swFeatureError)
 
-    def loft_surface(self, profiles: List[str], closed: bool = False) -> Dict:
-        """Lofted surface through >= 2 sketches (open or closed profiles), in order."""
+    def loft_surface(self, profiles: List, closed: bool = False, guides: List = None, centerline=None,
+                     start_tangency: str = "none", end_tangency: str = "none", unit: str = None) -> Dict:
+        """Lofted surface through >= 2 profiles in order (sketch / curve names or edge specs)."""
         try:
             doc, err = self._surf_doc()
             if err:
                 return err
             if len(profiles or []) < 2:
-                return self._result(False, "Give at least 2 profile sketches", SwErrors.swInvalidInput)
-            doc.ClearSelection2(True)
-            for i, p in enumerate(profiles):
-                if not cu.select_by_id(doc, p, "SKETCH", 0, 0, 0, i > 0, 1):
-                    return self._result(False, f"Profile '{p}' not found", SwErrors.swSelectionError)
+                return self._result(False, "Give at least 2 profiles", SwErrors.swInvalidInput)
+            for t in (start_tangency, end_tangency):
+                if t not in _LOFT_TANGENCY:
+                    raise ValueError(f"tangency must be one of {sorted(_LOFT_TANGENCY)}")
             before = self._last_name(doc)
-            cu.call(doc, "InsertLoftRefSurface2", bool(closed), True, False, 1.0, 0, 0)
-            feat, fail = self._new_feature_or_fail(doc, before, "Loft surface")
-            if fail:
-                return fail
-            return self._result(True, f"{feat} through {len(profiles)} profiles", SwErrors.swSuccess,
-                                {"feature": feat})
+            doc.ClearSelection2(True)
+            self._pick_profiles(doc, profiles, lambda i: 1, unit)
+            for g in guides or []:
+                self._pick(doc, g, 2, unit)
+            if centerline:
+                self._pick(doc, centerline, 4, unit)
+            cu.call(doc, "InsertLoftRefSurface2", bool(closed), True, False, 1.0,
+                    _LOFT_TANGENCY[start_tangency], _LOFT_TANGENCY[end_tangency])
+            return self._finish_feature(doc, before, f"loft surface through {len(profiles)} profiles",
+                                        "Guides must touch every profile" if guides else "")
+        except ValueError as e:
+            return self._result(False, str(e), SwErrors.swInvalidInput)
         except Exception as e:
             logger.error(f"loft_surface error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFeatureError)

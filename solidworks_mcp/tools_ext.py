@@ -28,6 +28,13 @@ REF_SPEC = {
         "{\"point\": [x,y,z], \"type\": \"FACE|EDGE|VERTEX\"} (model coords, user unit)"),
 }
 
+REF_LIST = {"type": "array", "items": REF_SPEC}
+CURVE_SPEC = {"anyOf": [{"type": "string"}, REF_SPEC],
+              "description": "Sketch / curve name, or a reference spec such as {\"edge_index\": n}"}
+CURVE_LIST = {"type": "array", "items": CURVE_SPEC}
+POINT = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+POINT_LIST = {"type": "array", "items": POINT}
+
 MATE_ENTITY = {
     "type": "object",
     "description": (
@@ -719,13 +726,19 @@ TOOL_TABLE: Dict[str, Tuple[str, Dict, List[str], str]] = {
     "surface_revolve": ("Revolved surface from the last sketch (needs a centerline as axis).",
                         _p(angle={"type": "number", "default": 360}, sketch={"type": "string"},
                            reverse={"type": "boolean", "default": False}), [], "surface_revolve"),
-    "planar_surface": ("Planar surface bounded by a closed planar sketch (last sketch or `sketch`).",
-                       _p(sketch={"type": "string"}), [], "planar_surface"),
+    "planar_surface": ("Planar surface bounded by a closed planar sketch (last sketch or `sketch`), or by a closed "
+                       "planar loop of edges.",
+                       _p(sketch={"type": "string"}, edges=REF_LIST, unit=UNIT), [], "planar_surface"),
     "offset_surface": ("Offset surface from faces (reference specs, e.g. {\"face_index\": n}); distance 0 = copy.",
                        _p(faces={"type": "array", "items": REF_SPEC}, distance={"type": "number"}, reverse={"type": "boolean", "default": False},
                           unit=UNIT), ["faces", "distance"], "offset_surface"),
-    "loft_surface": ("Lofted surface through >= 2 profile sketches in order (open or closed).",
-                     _p(profiles=STR_LIST, closed={"type": "boolean", "default": False}), ["profiles"], "loft_surface"),
+    "loft_surface": ("Lofted surface through >= 2 profiles in order (open or closed sketches, curves, edges), optional "
+                     "guides or centerline. Tangency all_faces = tangent to the faces at an edge profile.",
+                     _p(profiles=CURVE_LIST, closed={"type": "boolean", "default": False}, guides=CURVE_LIST,
+                        centerline=CURVE_SPEC,
+                        start_tangency={"type": "string", "enum": ["none", "normal", "all_faces"], "default": "none"},
+                        end_tangency={"type": "string", "enum": ["none", "normal", "all_faces"], "default": "none"},
+                        unit=UNIT), ["profiles"], "loft_surface"),
     "knit_surfaces": ("Knit surface bodies (all if none given). form_solid=true turns a closed set into a solid.",
                       _p(surfaces=STR_LIST, form_solid={"type": "boolean", "default": False},
                          tolerance={"type": "number", "default": 0.0025}, unit=UNIT), [], "knit_surfaces"),
@@ -741,6 +754,92 @@ TOOL_TABLE: Dict[str, Tuple[str, Dict, List[str], str]] = {
                     "fill, or delete (body becomes a surface).",
                     _p(faces={"type": "array", "items": REF_SPEC}, mode={"type": "string", "enum": ["patch", "fill", "delete"], "default": "patch"},
                        unit=UNIT), ["faces"], "delete_face"),
+
+    # ------------------------------------------------------------ v4.5: surfaces
+    "sweep_surface": ("Swept surface: an open or closed profile (or a circle of circular_diameter) along a path, "
+                      "optional guides and twist (degrees).",
+                      _p(path=CURVE_SPEC, profile=CURVE_SPEC, circular_diameter={"type": "number"}, guides=CURVE_LIST,
+                         twist_angle={"type": "number", "default": 0},
+                         keep_normal_constant={"type": "boolean", "default": False}, unit=UNIT),
+                      ["path"], "sweep_surface"),
+    "boundary_surface": ("Boundary surface through curves in direction1 and optionally crossing curves in direction2 "
+                         "(sketches, curves, edges). For a tangent joint use loft_surface or fill_surface.",
+                         _p(direction1=CURVE_LIST, direction2=CURVE_LIST, closed={"type": "boolean", "default": False},
+                            unit=UNIT), ["direction1"], "boundary_surface"),
+    "fill_surface": ("Patch a hole: fill a closed boundary of edges / sketches / curves. Edge indices of holes come from "
+                     "check_bodies. continuity tangent or curvature blends into the neighbouring faces; merge knits the "
+                     "patch to the body; form_solid closes it to a solid.",
+                     _p(boundary=CURVE_LIST, continuity={"type": "string", "enum": ["contact", "tangent", "curvature"],
+                                                         "default": "contact"},
+                        constraint_curves=CURVE_LIST, merge={"type": "boolean", "default": False},
+                        form_solid={"type": "boolean", "default": False}, unit=UNIT), ["boundary"], "fill_surface"),
+    "ruled_surface": ("Ruled surface of a given length from edges: tangent / normal to the face, tapered (angle from "
+                      "the direction), perpendicular to or sweep along a direction (plane, face, edge, axis). "
+                      "Useful for parting surfaces and draft walls.",
+                      _p(edges=REF_LIST, length={"type": "number"},
+                         kind={"type": "string", "enum": ["tangent", "normal", "tapered", "perpendicular", "sweep"],
+                               "default": "tangent"},
+                         direction=REF_SPEC, angle={"type": "number", "default": 0},
+                         flip={"type": "boolean", "default": False},
+                         alternate_face={"type": "boolean", "default": False},
+                         knit={"type": "boolean", "default": True}, unit=UNIT), ["edges", "length"], "ruled_surface"),
+    "mid_surface": ("Mid-surface of a thin solid from pairs of opposite faces [a1, b1, a2, b2, ...]; placement -1..1 "
+                    "(0 = middle).",
+                    _p(faces=REF_LIST, placement={"type": "number", "default": 0},
+                       knit={"type": "boolean", "default": True}, unit=UNIT), ["faces"], "mid_surface"),
+    "trim_surface": ("Trim surfaces. Standard: tool (surface, plane or sketch name) cuts the other surfaces. Mutual: "
+                     "mutual_surfaces cut each other. points = one [x,y,z] on each piece to keep (keep=false: to "
+                     "remove), not on the cut line.",
+                     _p(points=POINT_LIST, tool=CURVE_SPEC, mutual_surfaces=STR_LIST,
+                        keep={"type": "boolean", "default": True}, knit={"type": "boolean", "default": True}, unit=UNIT),
+                     ["points"], "trim_surface"),
+    "untrim_surface": ("Untrim: restore a surface past its trimmed edges. items = one face (edges: all / internal = "
+                       "close holes / external) or edges; distance extends further.",
+                       _p(items=REF_LIST, distance={"type": "number", "default": 0},
+                          edges={"type": "string", "enum": ["all", "internal", "external"], "default": "all"},
+                          connect_endpoints={"type": "boolean", "default": False},
+                          merge={"type": "boolean", "default": True}, unit=UNIT), ["items"], "untrim_surface"),
+    "extend_surface": ("Extend a surface at edges (or all edges of a face) by a distance, or up_to a face of a solid or "
+                       "a vertex. linear=false continues the same curvature.",
+                       _p(items=REF_LIST, distance={"type": "number"}, up_to=REF_SPEC,
+                          linear={"type": "boolean", "default": False}, unit=UNIT), ["items"], "extend_surface"),
+    "replace_face": ("Replace faces of a solid or surface body with surface bodies (names); the body is trimmed / "
+                     "extended to the new surface.",
+                     _p(faces=REF_LIST, surfaces=STR_LIST, unit=UNIT), ["faces", "surfaces"], "replace_face"),
+    "move_copy_body": ("Move, rotate (degrees about X, Y, Z through origin) or copy solid / surface bodies by name.",
+                       _p(bodies=STR_LIST, translate=POINT, rotate=POINT, origin=POINT,
+                          copy={"type": "boolean", "default": False}, copies={"type": "integer", "default": 1},
+                          unit=UNIT), ["bodies"], "move_copy_body"),
+    "check_bodies": ("Check bodies: open edges grouped into loops (indices valid for fill_surface / extend_surface), "
+                     "watertight, geometry faults. Use before knitting to a solid.",
+                     _p(kind={"type": "string", "enum": ["all", "solid", "surface"], "default": "all"}, unit=UNIT),
+                     [], "check_bodies"),
+
+    # ------------------------------------------------------------ v4.5: curves
+    "curve_through_points": ("3D curve through XYZ points (model coordinates), e.g. airfoil data, guides, paths.",
+                             _p(points=POINT_LIST, closed={"type": "boolean", "default": False}, unit=UNIT),
+                             ["points"], "curve_through_points"),
+    "helix": ("Helix from a sketch with one circle (last sketch or `sketch`). Give two of pitch, revolutions, height; "
+              "spiral=true (pitch + revolutions) makes a flat spiral. Angles in degrees.",
+              _p(sketch={"type": "string"}, pitch={"type": "number"}, revolutions={"type": "number"},
+                 height={"type": "number"}, spiral={"type": "boolean", "default": False},
+                 clockwise={"type": "boolean", "default": False}, reverse={"type": "boolean", "default": False},
+                 start_angle={"type": "number", "default": 0}, taper_angle={"type": "number", "default": 0},
+                 taper_outward={"type": "boolean", "default": False}, unit=UNIT), [], "helix"),
+    "project_curve": ("Project a sketch onto faces as a 3D curve.",
+                      _p(sketch={"type": "string"}, faces=REF_LIST, reverse={"type": "boolean", "default": False},
+                         unit=UNIT), ["sketch", "faces"], "project_curve"),
+    "composite_curve": ("Join connected edges, sketches and curves into one curve (sweep path, guide, profile).",
+                        _p(items=CURVE_LIST, unit=UNIT), ["items"], "composite_curve"),
+    "split_line": ("Split faces: project `sketch` onto them, or intersect them with `tool` (plane or surface name).",
+                   _p(faces=REF_LIST, sketch={"type": "string"}, tool=CURVE_SPEC,
+                      single_direction={"type": "boolean", "default": False},
+                      reverse={"type": "boolean", "default": False}, unit=UNIT), ["faces"], "split_line"),
+
+    # ------------------------------------------------------------ v4.5: size
+    "get_bounding_box": ("Axis-aligned size, min and max of the active part or assembly; per_body=true lists every body "
+                         "of a part.",
+                         _p(per_body={"type": "boolean", "default": False}, unit=UNIT), [], "get_bounding_box"),
 }
 
 
@@ -759,12 +858,15 @@ CATEGORIES: List[Tuple[str, List[str]]] = [
                        "chamfer_edges", "shell", "rib", "draft", "hole_wizard", "linear_pattern",
                        "circular_pattern", "mirror", "create_ref_plane", "create_ref_axis",
                        "scale_part", "cosmetic_thread"]),
-    ("Multi-body", ["list_bodies", "combine_bodies", "split_body", "delete_body"]),
+    ("Multi-body", ["list_bodies", "combine_bodies", "split_body", "delete_body", "move_copy_body"]),
     ("Surface", ["surface_extrude", "surface_revolve", "planar_surface", "offset_surface", "loft_surface",
-                 "knit_surfaces", "thicken_surface", "cut_with_surface", "delete_face"]),
+                 "sweep_surface", "boundary_surface", "fill_surface", "ruled_surface", "mid_surface",
+                 "trim_surface", "untrim_surface", "extend_surface", "knit_surfaces", "thicken_surface",
+                 "cut_with_surface", "replace_face", "delete_face", "check_bodies"]),
+    ("Curves", ["curve_through_points", "helix", "project_curve", "composite_curve", "split_line"]),
     ("Sheet metal", ["base_flange", "edge_flange", "flatten", "export_flat_pattern"]),
     ("Selection & topology", ["list_edges", "list_faces", "select_edges", "select_faces", "select_entity",
-                              "clear_selection", "get_selection", "measure"]),
+                              "clear_selection", "get_selection", "measure", "get_bounding_box"]),
     ("Parametric edit", ["list_features", "get_feature_info", "edit_feature", "list_dimensions", "set_dimension",
                          "list_equations", "set_equation", "list_configurations", "add_configuration",
                          "activate_configuration", "suppress_feature", "delete_feature", "rename_feature",

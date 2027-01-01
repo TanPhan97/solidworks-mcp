@@ -99,19 +99,23 @@ def first_ok(*attempts, log_prefix: str = ""):
 
 @contextmanager
 def fast_com(sw_app):
-    """CommandInProgress=True while many small COM reads run; the old value is always restored."""
-    old = None
+    """
+    CommandInProgress=True while many small COM reads run. SolidWorks counts it (SW 2026:
+    True, True, False still reads True), so every True needs exactly one False. Writing the
+    old value back instead would leave it on for good when calls are nested.
+    """
+    entered = False
     try:
-        old = bool(sw_app.CommandInProgress)
         sw_app.CommandInProgress = True
+        entered = True
     except Exception as e:  # noqa: BLE001
         logger.debug(f"CommandInProgress not available: {e}")
     try:
         yield
     finally:
-        if old is not None:
+        if entered:
             try:
-                sw_app.CommandInProgress = old
+                sw_app.CommandInProgress = False
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"CommandInProgress not restored: {e}")
 
@@ -140,6 +144,10 @@ def byref_str(value: str = ""):
 
 def byref_bool(value: bool = False):
     return win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, value)
+
+
+def byref_double(value: float = 0.0):
+    return win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_R8, value)
 
 
 def double_array(values: Sequence[float]):

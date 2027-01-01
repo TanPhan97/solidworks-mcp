@@ -5,6 +5,7 @@ Numbering continues from the original project (server 4.0.0 by Samsaam Ali Baig)
 
 | Version | Date | Tools | Summary |
 |---|---|---|---|
+| 4.5.0 | 2027-01-01 | 149 | Surfacing: sweep, boundary, fill, trim, extend, ruled, mid-surface, replace face, body check; curves; bounding box |
 | 4.4.1 | 2027-01-01 | 132 | Fixes: early-bound COM calls, `delete_body`, reconnect after a SolidWorks restart; much faster face/edge reading |
 | 4.4.0 | 2026-10-26 | 132 | Surface, sheet metal, multi-body, mold/3D-print tools, advanced mates, BOM CSV, Pack and Go, drawing tables |
 | 4.3.1 | 2026-10-26 | 105 | Audit fixes: COM signatures, `close_document` safety |
@@ -13,6 +14,33 @@ Numbering continues from the original project (server 4.0.0 by Samsaam Ali Baig)
 | 4.1.0 | 2026-10-25 | 58 | Selection & topology, parametric edit, patterns, export, basic assembly; installer |
 | 4.0.0 | 2026-03-22 | 25 | Original server, fixed for SolidWorks 2025 (Samsaam Ali Baig) |
 | 3.0.0 | 2026-03-22 | 22 | Original package release (Samsaam Ali Baig) |
+
+## 4.5.0 — 2027-01-01 (149 tools, +17)
+
+**New tools**
+- Surface (10): `sweep_surface`, `boundary_surface`, `fill_surface` (contact / tangent / curvature), `ruled_surface`,
+  `mid_surface`, `trim_surface` (standard / mutual), `untrim_surface`, `extend_surface`, `replace_face`,
+  `check_bodies` (open edge loops, watertight, faults).
+- Curves (5): `curve_through_points`, `helix` (and spiral), `project_curve`, `composite_curve`, `split_line`.
+- `move_copy_body` (solid and surface bodies), `get_bounding_box` (part, body, assembly).
+
+**Improved**
+- `loft_surface`: edges and curves as profiles, guides, centerline, tangency; profile ends are matched, so a profile
+  drawn in the opposite direction no longer twists the loft and makes it fail.
+- `planar_surface`: accepts a closed loop of edges.
+- Tools that read back their new feature are faster (`FeatureByPositionReverse` instead of a tree walk, 0.5 s → 0.02 s).
+
+**Fixes**
+- `CommandInProgress` is a counter in SolidWorks. The 4.4.1 helper wrote the old value back, which left SolidWorks in
+  "command in progress" for good when calls were nested. Each True now gets exactly one False.
+
+**Notes verified on SolidWorks 2026**
+- Trim: the piece is chosen by `SelectData.X/Y/Z`; without it SolidWorks silently keeps an arbitrary piece. The tool
+  checks the result and removes the feature if the wrong piece was kept.
+- `InsertRuledSurfaceFromEdge2` ignores the angle; it is set through the feature definition.
+- `InsertCompositeCurve` silently drops curves that do not connect; this is reported as a failure.
+- `InsertSplitLineIntersect` needs selection marks 16 (tool) and 32 (faces), which the API help does not mention.
+- Boundary surface tangency cannot be set through the API; use `loft_surface` or `fill_surface` for a tangent joint.
 
 ## 4.4.1 — 2027-01-01 (132 tools)
 

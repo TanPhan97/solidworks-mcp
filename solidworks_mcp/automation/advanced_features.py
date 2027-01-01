@@ -197,6 +197,10 @@ class AdvancedFeatureOperations:
             return self._result(False, f"Error: {e}", SwErrors.swFeatureError)
 
     def _last_feature(self, doc):
+        # One COM call; the walk below reads every feature (about 0.5 s on a new part).
+        feat = cu.try_call(doc, "FeatureByPositionReverse", 0)
+        if feat is not None:
+            return feat
         try:
             feat = cu.call(doc, "FirstFeature")
             last = None
